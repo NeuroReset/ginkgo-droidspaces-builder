@@ -42,7 +42,7 @@ jobs:
           mkdir -p out
           cp ../base.config out/.config
           ARCH=arm64 KCONFIG_CONFIG=out/.config scripts/kconfig/merge_config.sh -m -O out out/.config ../droidspaces.fragment
-          make O=out ARCH=arm64 olddefconfig
+          make O=out ARCH=arm64 CC=clang-14 LD=ld.lld-14 olddefconfig
 
       - name: Verify required Droidspaces & KernelSU-Next options
         run: |

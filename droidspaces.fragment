@@ -1,5 +1,7 @@
 # Droidspaces-OSS Non-GKI (4.14.256) + KernelSU-Next configuration fragment
 CONFIG_LOCALVERSION="-QuicksilveR-Droidspaces"
+CONFIG_LITTLE_CPU_MASK=15
+CONFIG_BIG_CPU_MASK=240
 
 # KernelSU-Next
 CONFIG_KSU=y
