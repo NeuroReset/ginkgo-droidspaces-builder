@@ -37,6 +37,42 @@ jobs:
           curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s v1.1.1
           sed -i 's/LINUX_VERSION_CODE >= KERNEL_VERSION(5, 1, 0)/LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)/g' drivers/kernelsu/selinux/sepolicy.c
           sed -i 's/db->type_val_to_struct\b/db->type_val_to_struct_array/g' drivers/kernelsu/selinux/sepolicy.c
+          python3 -c '
+          p = "fs/namespace.c"
+          s = open(p).read()
+          add = """static int can_umount(const struct path *path, int flags)
+          {
+          \tstruct mount *mnt = real_mount(path->mnt);
+          \tif (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))
+          \t\treturn -EINVAL;
+          \tif (!may_mount())
+          \t\treturn -EPERM;
+          \tif (path->dentry != path->mnt->mnt_root)
+          \t\treturn -EINVAL;
+          \tif (!check_mnt(mnt))
+          \t\treturn -EINVAL;
+          \tif (mnt->mnt.mnt_flags & MNT_LOCKED)
+          \t\treturn -EINVAL;
+          \tif (flags & MNT_FORCE && !capable(CAP_SYS_ADMIN))
+          \t\treturn -EPERM;
+          \treturn 0;
+          }
+
+          int path_umount(struct path *path, int flags)
+          {
+          \tstruct mount *mnt = real_mount(path->mnt);
+          \tint ret = can_umount(path, flags);
+          \tif (!ret)
+          \t\tret = do_umount(mnt, flags);
+          \tdput(path->dentry);
+          \tmntput_no_expire(mnt);
+          \treturn ret;
+          }
+
+          """
+          assert "SYSCALL_DEFINE2(umount" in s
+          open(p, "w").write(s.replace("SYSCALL_DEFINE2(umount", add + "SYSCALL_DEFINE2(umount", 1))
+          '
 
       - name: Configure vendor/ginkgo-perf_defconfig + droidspaces.fragment
         run: |
