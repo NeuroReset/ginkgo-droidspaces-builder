@@ -1,0 +1,108 @@
+name: Build Ginkgo Kernel (QuicksilveR fb79faff + Droidspaces + KernelSU-Next)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout builder repo
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ccache curl flex git libelf-dev libssl-dev \
+            python2 python3 unzip zip zstd device-tree-compiler \
+            clang-14 lld-14 llvm-14 gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+
+      - name: Clone ginkgo-dev kernel at exact commit fb79faff
+        run: |
+          git clone https://github.com/ginkgo-dev/android_kernel_xiaomi_ginkgo.git kernel
+          cd kernel
+          git checkout fb79faff74d3f493aacc5b4464406b97231982d7
+
+      - name: Apply Droidspaces non-GKI cgroup prefix patch
+        run: |
+          cd kernel
+          git apply ../patches/02.fix_restore_cgroup_file_prefix_handling.patch
+
+      - name: Integrate KernelSU-Next v1.1.1
+        run: |
+          cd kernel
+          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s v1.1.1
+
+      - name: Merge base.config and droidspaces.fragment
+        run: |
+          cd kernel
+          mkdir -p out
+          cp ../base.config out/.config
+          ARCH=arm64 KCONFIG_CONFIG=out/.config scripts/kconfig/merge_config.sh -m -O out out/.config ../droidspaces.fragment
+          make O=out ARCH=arm64 olddefconfig
+
+      - name: Verify required Droidspaces & KernelSU-Next options
+        run: |
+          cd kernel
+          for opt in CONFIG_SYSVIPC CONFIG_POSIX_MQUEUE CONFIG_PID_NS CONFIG_IPC_NS CONFIG_UTS_NS CONFIG_USER_NS CONFIG_DEVTMPFS CONFIG_OVERLAY_FS CONFIG_VETH CONFIG_BRIDGE CONFIG_NET_NS CONFIG_NETFILTER_XT_MATCH_ADDRTYPE CONFIG_KSU; do
+            grep -q "^${opt}=y$" out/.config || { echo "MISSING: ${opt}"; exit 1; }
+          done
+          echo "All required options verified =y in out/.config"
+
+      - name: Build kernel Image.gz-dtb
+        run: |
+          cd kernel
+          make -j$(nproc) O=out \
+            ARCH=arm64 \
+            SUBARCH=arm64 \
+            CC=clang-14 \
+            LD=ld.lld-14 \
+            AR=llvm-ar-14 \
+            NM=llvm-nm-14 \
+            OBJCOPY=llvm-objcopy-14 \
+            OBJDUMP=llvm-objdump-14 \
+            STRIP=llvm-strip-14 \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            Image.gz-dtb dtbs
+
+      - name: Package AnyKernel3
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
+          cp kernel/out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
+          cat > AnyKernel3/anykernel.sh << 'EOF'
+          ### AnyKernel3 Ramdisk Mod Script
+          ## osm0sis @ xda-developers
+          properties() { '
+          kernel.string=QuicksilveR-ginkgo-Droidspaces-KSUNext
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=ginkgo
+          device.name2=willow
+          supported.versions=11-16
+          '; }
+          BLOCK=/dev/block/by-name/boot;
+          IS_SLOT_DEVICE=0;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+          . tools/ak3-core.sh;
+          split_boot;
+          flash_boot;
+          EOF
+          cd AnyKernel3
+          zip -r9 ../QuicksilveR-ginkgo-Droidspaces-KSUNext.zip * -x .git README.md '*placeholder'
+
+      - name: Upload AnyKernel3 ZIP and final .config
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuicksilveR-ginkgo-Droidspaces-KSUNext
+          path: |
+            QuicksilveR-ginkgo-Droidspaces-KSUNext.zip
+            kernel/out/.config
