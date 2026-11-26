@@ -2,6 +2,9 @@
 CONFIG_LOCALVERSION="-QuicksilveR-Droidspaces"
 CONFIG_LITTLE_CPU_MASK=15
 CONFIG_BIG_CPU_MASK=240
+# CONFIG_LTO_CLANG is not set
+CONFIG_LTO_NONE=y
+# CONFIG_LOCALVERSION_AUTO is not set
 
 # Disable conflicting/broken LSMs on msm-4.14 (SELinux is active)
 # CONFIG_SECURITY_SMACK is not set

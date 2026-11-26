@@ -35,12 +35,14 @@ jobs:
         run: |
           cd kernel
           curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s v1.1.1
+          sed -i 's/LINUX_VERSION_CODE >= KERNEL_VERSION(5, 1, 0)/LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)/g' drivers/kernelsu/selinux/sepolicy.c
+          sed -i 's/db->type_val_to_struct\b/db->type_val_to_struct_array/g' drivers/kernelsu/selinux/sepolicy.c
 
-      - name: Merge base.config and droidspaces.fragment
+      - name: Configure vendor/ginkgo-perf_defconfig + droidspaces.fragment
         run: |
           cd kernel
           mkdir -p out
-          cp ../base.config out/.config
+          make O=out ARCH=arm64 CC=clang-14 LD=ld.lld-14 vendor/ginkgo-perf_defconfig
           ARCH=arm64 KCONFIG_CONFIG=out/.config scripts/kconfig/merge_config.sh -m -O out out/.config ../droidspaces.fragment
           make O=out ARCH=arm64 CC=clang-14 LD=ld.lld-14 olddefconfig
 
@@ -68,6 +70,7 @@ jobs:
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            KCFLAGS="-Wno-implicit-function-declaration" \
             Image.gz-dtb dtbs
 
       - name: Package AnyKernel3
